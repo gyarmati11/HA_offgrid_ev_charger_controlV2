@@ -20,7 +20,8 @@ CONF_CHARGER_POWER = "charger_power"
 CONF_CHARGER_POWER_UNIT = "charger_power_unit"
 CONF_EV_SOC = "ev_soc"
 CONF_NOTIFY = "notify_service"
-CONF_CARWINGS_VIN = "carwings_vin"
+CONF_CARWINGS_VIN = "carwings_vin"  # ≤1.3, kept for old entries
+CONF_CAR_DEVICE = "car_device"
 CONF_GRID_POWER = "grid_power"
 CONF_INVERTER_MODE = "inverter_mode"
 CONF_GRID_STATES = "grid_states"
@@ -38,7 +39,7 @@ DEFAULT_PLUG_STATES = (
     "charge_done, connected_waiting, on"
 )
 
-OPTIONAL_KEYS = (CONF_CHARGER_POWER, CONF_EV_SOC, CONF_NOTIFY, CONF_GRID_POWER, CONF_INVERTER_MODE)
+OPTIONAL_KEYS = (CONF_CHARGER_POWER, CONF_EV_SOC, CONF_NOTIFY, CONF_GRID_POWER, CONF_INVERTER_MODE, CONF_CAR_DEVICE)
 
 # --- Modes -------------------------------------------------------------
 MODE_SOLAR = "solar"

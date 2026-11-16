@@ -104,6 +104,11 @@ A Gyors és Csepp mód 5% hiszterézissel indul újra, hogy ne kapcsolgasson a h
 
 ## Változások
 
+**1.4.0**
+- Az autót most **eszközként** kell kiválasztani (pl. „nissan leaf 2018”). A töltöttséget, hatótávot, kábelt, töltési állapotot, frissítés gombot és klímát az integráció magától felismeri – bármelyik OpenCARWINGS-változattal (ha_opencarwings, opencarwings) vagy más autó-integrációval. Egyetlen autó esetén a párosítás automatikus.
+- Az „Autó SOC szenzor” mező csak %-os értéket fogad el (az „OpenCARWINGS Cars” darabszámot figyelmen kívül hagyja).
+- A felismert entitások a `sensor.ogev_status` → `car.entities` attribútumban láthatók.
+
 **1.3.3**
 - A vezérlő hibatűrőbb: az OpenCARWINGS- és a hálózatérzékelés hibája nem állíthatja le a töltésvezérlést; időzóna nélküli autó-időbélyegek kezelése.
 - Belső hiba esetén a kártya állapotsorában megjelenik a pontos hiba (fájl:sor), és a `sensor.ogev_status` `last_error` attribútumában is.

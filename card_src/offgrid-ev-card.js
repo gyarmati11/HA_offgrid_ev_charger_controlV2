@@ -6,7 +6,7 @@
  *   prefix: ogev          # optional, auto-detected
  *   title: Autótöltés     # optional
  */
-const CARD_VERSION = "1.3.3";
+const CARD_VERSION = "1.4.0";
 
 const MODES = [
   { id: "solar", label: "Szolár", icon: "mdi:solar-power-variant", color: "#F5A524", hint: "csak napelem-felesleg" },
@@ -498,7 +498,7 @@ class OffgridEvCard extends HTMLElement {
           el.classList.add("busy");
           this._hass.callService("button", "press", { entity_id: this._id("button", "refresh_car") });
         } else if (action === "ac" && this._d.car.ac_entity)
-          this._hass.callService("switch", "toggle", { entity_id: this._d.car.ac_entity });
+          this._hass.callService("homeassistant", "toggle", { entity_id: this._d.car.ac_entity });
       });
     });
   }

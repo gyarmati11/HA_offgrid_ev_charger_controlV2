@@ -33,6 +33,7 @@ from .const import (
     CHARGING_THRESHOLD_W,
     CONF_BATTERY_POWER,
     CONF_BATTERY_SOC,
+    CONF_CAR_DEVICE,
     CONF_CARWINGS_VIN,
     CONF_CHARGER_POWER,
     CONF_CHARGER_POWER_UNIT,
@@ -77,7 +78,9 @@ from .const import (
     TICK_SECONDS,
     UNPLUG_DELAY,
 )
-from .carwings import CarLink, find_cars
+from homeassistant.helpers import entity_registry as er
+
+from .carwings import CAR_PLATFORMS, CarLink, device_for_vin, find_car_devices
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -217,15 +220,9 @@ class EVChargeController:
         if isinstance(data.get("departure_time"), str):
             self.departure_time = data["departure_time"]
         self.departure_on = bool(data.get("departure_on", False))
-        vin = (self.cfg.get(CONF_CARWINGS_VIN) or "").strip()
-        if CONF_CARWINGS_VIN not in self.cfg:
-            # entry created before v1.2 – link automatically if there is exactly one car
-            cars = find_cars(self.hass)
-            if len(cars) == 1:
-                vin = next(iter(cars))
-                _LOGGER.info("OpenCARWINGS car %s linked automatically", vin)
-        if vin and vin != CARWINGS_NONE:
-            self.car = CarLink(self.hass, vin)
+        device_id = self.resolve_car_device()
+        if device_id:
+            self.car = CarLink(self.hass, device_id)
         self._rollover()
 
         self.plugged = bool(self._raw_plugged())
@@ -326,6 +323,40 @@ class EVChargeController:
     async def async_refresh_car(self) -> None:
         if self.car and await self.car.async_refresh():
             self._last_refresh = dt_util.utcnow()
+
+    def _ev_soc_entity(self) -> float | None:
+        """Optional manual car SOC entity – only accepted if it is a percentage."""
+        eid = self.cfg.get(CONF_EV_SOC)
+        st = self._state(eid)
+        if st is None:
+            return None
+        unit = st.attributes.get("unit_of_measurement")
+        if st.domain == "sensor" and unit not in ("%", None):
+            return None
+        if unit is None:
+            ent = er.async_get(self.hass).async_get(eid)
+            if ent is not None and ent.platform in CAR_PLATFORMS:
+                return None  # e.g. "OpenCARWINGS Cars" = number of cars, not a SOC
+        val = self._num(eid)
+        return val if val is not None and 0 <= val <= 100 else None
+
+    def resolve_car_device(self) -> str | None:
+        """Car device from the config; old entries (VIN) and unset ones are auto-linked."""
+        cfg = self.cfg
+        try:
+            if CONF_CAR_DEVICE in cfg:
+                return (cfg.get(CONF_CAR_DEVICE) or "").strip() or None
+            vin = (cfg.get(CONF_CARWINGS_VIN) or "").strip()
+            if vin and vin != CARWINGS_NONE and (dev := device_for_vin(self.hass, vin)):
+                return dev
+            cars = find_car_devices(self.hass)
+            if len(cars) == 1:
+                dev = next(iter(cars))
+                _LOGGER.info("Car device %s (%s) linked automatically", dev, cars[dev])
+                return dev
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("Car auto-link failed")
+        return None
 
     def departure_value(self) -> dtime:
         try:
@@ -771,7 +802,7 @@ class EVChargeController:
             enabled = True
         else:
             enabled = self._cmd_enabled
-        ev_soc = self._num(cfg.get(CONF_EV_SOC))
+        ev_soc = self._ev_soc_entity()
 
         # --- charger power (measured or estimated)
         if cp_meas is not None:
