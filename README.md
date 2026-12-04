@@ -104,6 +104,10 @@ A Gyors és Csepp mód 5% hiszterézissel indul újra, hogy ne kapcsolgasson a h
 
 ## Változások
 
+**1.4.1**
+- Javítva: „A töltő nem elérhető”, miközben a töltő működött. Sok töltő indító/leállító választója (select) folyamatosan „unknown” állapotú, mert csak parancsot fogad – ezt a vezérlő most elérhetőnek veszi, és a töltés állapotát a mért teljesítményből állapítja meg. Nem elérhetőnek csak a hiányzó vagy „unavailable” entitás számít.
+- Ha a töltő tényleg nem elérhető, a kártya kiírja, melyik entitás és milyen állapotban.
+
 **1.4.0**
 - Az autót most **eszközként** kell kiválasztani (pl. „nissan leaf 2018”). A töltöttséget, hatótávot, kábelt, töltési állapotot, frissítés gombot és klímát az integráció magától felismeri – bármelyik OpenCARWINGS-változattal (ha_opencarwings, opencarwings) vagy más autó-integrációval. Egyetlen autó esetén a párosítás automatikus.
 - Az „Autó SOC szenzor” mező csak %-os értéket fogad el (az „OpenCARWINGS Cars” darabszámot figyelmen kívül hagyja).

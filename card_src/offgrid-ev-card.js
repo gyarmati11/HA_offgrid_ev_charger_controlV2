@@ -6,7 +6,7 @@
  *   prefix: ogev          # optional, auto-detected
  *   title: Autótöltés     # optional
  */
-const CARD_VERSION = "1.4.0";
+const CARD_VERSION = "1.4.1";
 
 const MODES = [
   { id: "solar", label: "Szolár", icon: "mdi:solar-power-variant", color: "#F5A524", hint: "csak napelem-felesleg" },
@@ -155,6 +155,10 @@ class OffgridEvCard extends HTMLElement {
       deadline: a.question_deadline || null,
       missing: a.missing_entities || [],
       offline: !!a.charger_offline,
+      offlineWhy: (a.charger_missing_entities || []).map((e) => {
+        const st = this._hass.states[e];
+        return `${e}: ${st ? st.state : "nem létezik"}`;
+      }).join(", "),
       battSoc: num(a.battery_soc),
       battPower: num(a.battery_power),
       onGrid: a.on_grid === true,
@@ -286,7 +290,7 @@ class OffgridEvCard extends HTMLElement {
         <div><b>Hiányzó ház-akku adat – a töltés biztonsági okból leállt.</b><br>${esc(d.missing.join(", "))}</div></div>`;
     if (d.offline)
       return `<div class="banner warn"><ha-icon icon="mdi:access-point-network-off"></ha-icon>
-        <div><b>A töltő jelenleg nem érhető el.</b><br>Amint visszajön, a vezérlés automatikusan folytatódik.</div></div>`;
+        <div><b>A töltő jelenleg nem érhető el.</b><br>${d.offlineWhy ? `<span class="mono">${esc(d.offlineWhy)}</span><br>` : ""}Amint visszajön, a vezérlés automatikusan folytatódik.</div></div>`;
     if (d.question)
       return `<div class="banner ask"><ha-icon icon="mdi:help-circle"></ha-icon>
         <div><b>Autó csatlakoztatva – válassz módot!</b><br>
@@ -580,6 +584,7 @@ const STYLE = `<style>
   .banner ha-icon { --mdc-icon-size:22px; flex:none; margin-top:1px; }
   .banner.err { background:rgba(128,128,128,0.15); background:color-mix(in srgb, var(--error-color, #db4437) 13%, transparent); }
   .banner.err ha-icon { color:var(--error-color, #db4437); }
+  .mono { font-family:var(--code-font-family, monospace); font-size:12px; opacity:.85; word-break:break-all; }
   .banner.warn { background:rgba(128,128,128,0.16); background:color-mix(in srgb, var(--warning-color, #ffa600) 14%, transparent); }
   .banner.warn ha-icon { color:var(--warning-color, #ffa600); }
   .banner.ask { background:rgba(128,128,128,0.15); background:color-mix(in srgb, var(--primary-color) 13%, transparent); }

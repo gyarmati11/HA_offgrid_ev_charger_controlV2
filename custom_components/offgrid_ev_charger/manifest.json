@@ -16,9 +16,8 @@
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/gyarmati11/HA_offgrid_ev_charger_control/issues",
   "requirements": [],
-  "version": "1.4.0",
+  "version": "1.4.1",
   "after_dependencies": [
-    "ha_opencarwings",
-    "opencarwings"
+    "ha_opencarwings"
   ]
 }

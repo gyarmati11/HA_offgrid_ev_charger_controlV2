@@ -729,6 +729,11 @@ class EVChargeController:
         soc = self._num(cfg[CONF_BATTERY_SOC])
         p_raw = self._num(cfg[CONF_BATTERY_POWER])
         ctrl = self._state(cfg[CONF_CONTROL])
+        # "unknown" is NOT offline: many chargers expose a write-only start/stop
+        # select or button whose state stays unknown. Only a missing or
+        # "unavailable" entity means we cannot reach the charger.
+        ctrl_raw = self.hass.states.get(cfg[CONF_CONTROL])
+        ctrl_offline = ctrl_raw is None or ctrl_raw.state == STATE_UNAVAILABLE
         cur = self._num(cfg[CONF_CURRENT])
         plug_raw = self._raw_plugged()
 
@@ -746,7 +751,7 @@ class EVChargeController:
         self.charger_missing = [
             eid
             for eid, ok in (
-                (cfg[CONF_CONTROL], ctrl is not None),
+                (cfg[CONF_CONTROL], not ctrl_offline),
                 (cfg[CONF_PLUG], plug_raw is not None),
             )
             if not ok
@@ -810,7 +815,7 @@ class EVChargeController:
             self.power_estimated = False
         else:
             self.power_estimated = True
-            cp = current * P["voltage"] if (enabled and self.plugged and ctrl is not None) else 0.0
+            cp = current * P["voltage"] if (enabled and self.plugged and not ctrl_offline) else 0.0
         self.charger_power = float(max(round(cp), 0))
         self.charging = self.charger_power > CHARGING_THRESHOLD_W
 
@@ -841,7 +846,7 @@ class EVChargeController:
         if (
             self.plugged
             and enabled
-            and ctrl is not None
+            and not ctrl_offline
             and not self.power_estimated
             and self.charger_power < CHARGING_THRESHOLD_W
         ):
@@ -868,7 +873,7 @@ class EVChargeController:
             return
 
         # --- charger unreachable: nothing to command, wait for it
-        if ctrl is None:
+        if ctrl_offline:
             self._offline_since = self._offline_since or now
             mins = int((now - self._offline_since).total_seconds() // 60)
             self.charger_offline = True
@@ -885,11 +890,11 @@ class EVChargeController:
                     "pedig töltenie kellene. Visszatéréskor automatikusan folytatódik.",
                     "offline",
                 )
+            why = f"{cfg[CONF_CONTROL]}: {ctrl_raw.state if ctrl_raw else 'nem létezik'}"
             self.status = (
-                "📡 Töltő nem elérhető"
-                + (f" ({mins} perce)" if mins else "")
-                + " – visszatéréskor folytatódik"
-            )
+                f"📡 Töltő nem elérhető ({why})"
+                + (f" {mins} perce" if mins else "")
+            )[:255]
             self.target_current = None
             self._update()
             return
