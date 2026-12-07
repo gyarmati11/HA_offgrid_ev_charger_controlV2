@@ -104,6 +104,14 @@ A Gyors és Csepp mód 5% hiszterézissel indul újra, hogy ne kapcsolgasson a h
 
 ## Változások
 
+**1.5.0**
+- Javítva: a kártya a töltő áram-entitásának visszaolvasott értékét írta ki (pl. „1,30 kW · 14 A”), ami sok töltőnél késik vagy beragad. Mért teljesítménynél most a **valós áramot** mutatja (P / U, pl. „1,30 kW · 5,6 A”), ha pedig a mért áram jelentősen eltér a beállítottól, zárójelben azt is.
+- Javítva: a szabályozás és a becsült teljesítmény is a beragadt visszaolvasott értékből számolt. Most a vezérlő a saját utoljára kiküldött áramából számol.
+- A vezérlő eddig 30 másodpercenként újraküldte az áramot, ha a töltő mást jelzett vissza. Most legfeljebb 3-szor próbálja újra, 2 percenként. Ha a töltő ezután sem követi, figyelmeztetés jelenik meg a kártyán.
+- Új biztonsági jelzés: ha az autó 2 percig legalább 2 A-rel többet vesz fel a beállítottnál, értesítést küld.
+- A kártya hatótávja az autó saját hatótáv-adatához igazodik, így nem tér el tőle (pl. 120 km és 119 km).
+- Ha nincs energiatartalom-szenzor, a hátralévő kWh és a várható befejezés az akku állapotával (SOH) csökkentett kapacitással számol. Az „Akku kapacitás” beállításba a névleges (új) kapacitást írd.
+
 **1.4.1**
 - Javítva: „A töltő nem elérhető”, miközben a töltő működött. Sok töltő indító/leállító választója (select) folyamatosan „unknown” állapotú, mert csak parancsot fogad – ezt a vezérlő most elérhetőnek veszi, és a töltés állapotát a mért teljesítményből állapítja meg. Nem elérhetőnek csak a hiányzó vagy „unavailable” entitás számít.
 - Ha a töltő tényleg nem elérhető, a kártya kiírja, melyik entitás és milyen állapotban.

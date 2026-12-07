@@ -1,5 +1,4 @@
 /* Off-Grid EV Charger card – GENERATED from card_src/offgrid-ev-card.js (ES2017). Edit the source, then run card_src/build.js */
-"use strict";
 /*
  * Off-Grid EV Charger – Lovelace card
  * Loaded automatically by the offgrid_ev_charger integration.
@@ -8,7 +7,7 @@
  *   prefix: ogev          # optional, auto-detected
  *   title: Autótöltés     # optional
  */
-const CARD_VERSION = "1.4.1";
+const CARD_VERSION = "1.5.0";
 const MODES = [
     { id: "solar", label: "Szolár", icon: "mdi:solar-power-variant", color: "#F5A524", hint: "csak napelem-felesleg" },
     { id: "fast", label: "Gyors", icon: "mdi:lightning-bolt", color: "#3D7BF7", hint: "max áram; hálózaton a korlát alatt" },
@@ -157,6 +156,11 @@ class OffgridEvCard extends HTMLElement {
             gridLimit: num(a.grid_limit),
             evSoc: num(a.ev_soc),
             current: num(a.charge_current),
+            currentMeasured: !!a.charge_current_measured,
+            currentSet: num(a.charge_current_set),
+            currentReadback: num(a.charge_current_readback),
+            currentMismatch: !!a.current_mismatch,
+            currentOver: !!a.current_over,
             power: this._val("sensor", "charger_power"),
             estimated: !!((_j = (_h = this._st("sensor", "charger_power")) === null || _h === void 0 ? void 0 : _h.attributes) === null || _j === void 0 ? void 0 : _j.estimated),
             target: this._val("number", "target_soc"),
@@ -237,7 +241,7 @@ class OffgridEvCard extends HTMLElement {
         if (!d.plugged)
             sub = "Csatlakoztasd az autót a töltéshez";
         else if (d.charging)
-            sub = `<b>${kw(d.power)}</b>${d.current !== null ? ` · ${fmt(d.current)} A` : ""}${d.estimated ? " · becsült" : ""}`;
+            sub = `<b>${kw(d.power)}</b>${this._amps(d)}${d.estimated ? " · becsült" : ""}`;
         else
             sub = "Jelenleg nem tölt";
         return `
@@ -257,6 +261,19 @@ class OffgridEvCard extends HTMLElement {
           <div class="sub">${sub}</div>
         </div>
       </div>`;
+    }
+    // Current shown next to the power: the measured one (≈ P / U) when the power is
+    // measured, otherwise the commanded one. The commanded value is added only if it
+    // differs noticeably (e.g. the car takes less than allowed).
+    _amps(d) {
+        if (d.current === null)
+            return "";
+        if (!d.currentMeasured)
+            return ` · ${fmt(d.current)} A`;
+        let s = ` · ${fmt(d.current, 1)} A`;
+        if (d.currentSet !== null && Math.abs(d.currentSet - d.current) >= 1.5)
+            s += ` <span class="muted">(beállítva ${fmt(d.currentSet)} A)</span>`;
+        return s;
     }
     _headline(d, mode) {
         if (d.error)
@@ -281,6 +298,12 @@ class OffgridEvCard extends HTMLElement {
         if (d.offline)
             return `<div class="banner warn"><ha-icon icon="mdi:access-point-network-off"></ha-icon>
         <div><b>A töltő jelenleg nem érhető el.</b><br>${d.offlineWhy ? `<span class="mono">${esc(d.offlineWhy)}</span><br>` : ""}Amint visszajön, a vezérlés automatikusan folytatódik.</div></div>`;
+        if (d.currentOver)
+            return `<div class="banner err"><ha-icon icon="mdi:current-ac"></ha-icon>
+        <div><b>Az autó többet vesz fel, mint a beállított ${fmt(d.currentSet)} A.</b><br>Mért: kb. ${fmt(d.current, 1)} A (${kw(d.power)}). Ellenőrizd az áram-entitást a beállításokban.</div></div>`;
+        if (d.currentMismatch)
+            return `<div class="banner warn"><ha-icon icon="mdi:sync-alert"></ha-icon>
+        <div><b>A töltő nem a beállított áramot jelzi vissza.</b><br>Beállítva ${fmt(d.currentSet)} A, a töltő ${fmt(d.currentReadback)} A-t jelez${d.currentMeasured ? `, a mért áram kb. ${fmt(d.current, 1)} A` : ""}.</div></div>`;
         if (d.question)
             return `<div class="banner ask"><ha-icon icon="mdi:help-circle"></ha-icon>
         <div><b>Autó csatlakoztatva – válassz módot!</b><br>

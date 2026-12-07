@@ -93,6 +93,10 @@ def _aware(ts: datetime | None) -> datetime | None:
 
 TARGET_HYSTERESIS = 2          # % – restart only below target − this
 STALE_SOC_GRACE_MIN = 15       # min – ignore a pre-plug-in SOC reading this long
+CURRENT_RETRY_S = 120          # s – resend a current the charger did not take over at most this often
+CURRENT_MAX_RETRIES = 3        # resends before we report "the charger ignores the current"
+CURRENT_OVER_A = 2.0           # A – measured current this much above the command is suspicious
+CURRENT_OVER_S = 120           # s – … for this long before we report it
 
 _INVALID = (STATE_UNKNOWN, STATE_UNAVAILABLE, "", "none", "None")
 _CAL_PERIODS = ("day", "week", "month", "year")
@@ -140,6 +144,12 @@ class EVChargeController:
         self.data_error = False
         self.missing: list[str] = []
         self.target_current: int | None = None
+        self.current_readback: int | None = None   # what the charger entity reports
+        self.measured_current: float | None = None  # from the measured charger power
+        self.current_mismatch = False              # charger entity does not follow our command
+        self.current_over = False                  # car draws clearly more than commanded
+        self._current_retries = 0
+        self._over_since: datetime | None = None
         self.question_pending = False
         self.question_deadline: datetime | None = None
         self.readings: dict[str, Any] = {}
@@ -484,6 +494,36 @@ class EVChargeController:
         await self._call(eid.split(".")[0], "set_value", {"entity_id": eid, "value": amps})
         self._last_cmd = dt_util.utcnow()
 
+    async def _apply_current(self, amps: int, readback: int | None, now: datetime) -> None:
+        """Send the current when it changes; resend (with back-off) if the charger did not take it."""
+        if amps != self._sent_current:
+            await self._set_current(amps)
+            self._sent_current = amps
+            self._last_current = amps
+            self._current_retries = 0
+            self.current_mismatch = False
+            return
+        if readback is None or readback == amps:
+            self._current_retries = 0
+            self.current_mismatch = False
+            return
+        # readback differs from what we sent
+        since = (now - self._last_cmd).total_seconds() if self._last_cmd else 1e9
+        if self._current_retries < CURRENT_MAX_RETRIES:
+            if since >= CURRENT_RETRY_S:
+                self._current_retries += 1
+                await self._set_current(amps)
+        else:
+            if not self.current_mismatch:
+                _LOGGER.warning(
+                    "%s reports %s A although %s A was sent %s times – "
+                    "the charger seems to ignore it or report a stale value",
+                    self.cfg[CONF_CURRENT], readback, amps, CURRENT_MAX_RETRIES + 1,
+                )
+            self.current_mismatch = True
+            if since >= CURRENT_RETRY_S * 5:  # keep trying, but rarely
+                await self._set_current(amps)
+
     # ------------------------------------------------------------------
     # Notifications
     # ------------------------------------------------------------------
@@ -789,9 +829,15 @@ class EVChargeController:
         if p_raw is not None:
             p = -p_raw if cfg.get(CONF_POWER_SIGN) == SIGN_POS_CHARGE else p_raw
 
-        # Current: fall back to the last known / last commanded value when unknown.
-        if cur is not None:
-            current = int(round(cur))
+        # Current. The readback of the charger's current entity is often stale (cloud /
+        # polled chargers) – while we are driving the charger our own last command is
+        # the truth; the readback is only used when we have not commanded anything.
+        readback = int(round(cur)) if cur is not None else None
+        self.current_readback = readback
+        if self._sent_current is not None and self.mode != MODE_MANUAL:
+            current = self._sent_current
+        elif readback is not None:
+            current = readback
             self._last_current = current
         else:
             current = int(self._last_current or P["min_current"])
@@ -818,6 +864,33 @@ class EVChargeController:
             cp = current * P["voltage"] if (enabled and self.plugged and not ctrl_offline) else 0.0
         self.charger_power = float(max(round(cp), 0))
         self.charging = self.charger_power > CHARGING_THRESHOLD_W
+        U = P["voltage"] or 230.0
+        self.measured_current = (
+            round(self.charger_power / U, 1) if (self.charging and not self.power_estimated) else None
+        )
+        # Safety check: is the car drawing clearly more than we asked for?
+        if (
+            self.measured_current is not None
+            and self._sent_current is not None
+            and self.mode != MODE_MANUAL
+            and self.measured_current > self._sent_current + CURRENT_OVER_A
+        ):
+            self._over_since = self._over_since or now
+            over = (now - self._over_since).total_seconds() >= CURRENT_OVER_S
+        else:
+            self._over_since = None
+            over = False
+        if over and not self.current_over:
+            await self._notify(
+                "⚠️ EV töltő – nagyobb áram a beállítottnál",
+                f"A töltő {self._sent_current} A-re van állítva, de a mért teljesítmény "
+                f"({self.charger_power / 1000:.2f} kW) kb. {self.measured_current:.1f} A-nek felel meg. "
+                "Ellenőrizd az áram-entitást az integráció beállításaiban.",
+                "over",
+            )
+        elif not over and self.current_over:
+            await self._clear("over")
+        self.current_over = over
 
         try:
             ev_soc = self._update_car(now, ev_soc)
@@ -834,8 +907,19 @@ class EVChargeController:
             "battery_soc": soc,
             "battery_power": p,
             "ev_soc": ev_soc,
-            "charge_current": current if (cur is not None or enabled) else None,
+            # what the card shows: the real (measured) current if we have it,
+            # otherwise the commanded one – never a stale readback
+            "charge_current": (
+                self.measured_current
+                if self.measured_current is not None
+                else (current if (enabled and self.plugged) else None)
+            ),
+            "charge_current_measured": self.measured_current is not None,
+            "charge_current_set": self._sent_current if self.mode != MODE_MANUAL else readback,
+            "charge_current_readback": readback,
             "charge_current_known": cur is not None,
+            "current_mismatch": self.current_mismatch,
+            "current_over": self.current_over,
             "charger_enabled": enabled,
             "on_grid": self.on_grid,
             "grid_power": self.grid_power,
@@ -905,19 +989,15 @@ class EVChargeController:
                 self._offline_notified = False
                 await self._clear("offline")
             self._sent_current = None  # charger may have restarted: resend
+            self._current_retries = 0
 
         enable, amps, msg = self._plan(now, error, soc, p, enabled, current, plan_soc, ctrl)
         if enable is not None:
             self._want_charge = enable
 
         if enable is True:
-            if amps is not None and (
-                (cur is not None and amps != current)
-                or (cur is None and amps != self._sent_current)
-            ):
-                await self._set_current(amps)
-                self._sent_current = amps
-                self._last_current = amps
+            if amps is not None:
+                await self._apply_current(amps, readback, now)
             if not enabled:
                 if amps is not None and self._sent_current is None:
                     # make sure the charger starts with a defined current
@@ -934,8 +1014,18 @@ class EVChargeController:
             # and report "unknown" afterwards. It is set again right before start.
             self._cmd_enabled = False
             self._sent_current = None
+            self._current_retries = 0
+            self.current_mismatch = False
 
         self.target_current = amps if enable else None
+        # the readings were collected before we commanded the charger – refresh them
+        if self.mode != MODE_MANUAL:
+            self.readings["charge_current_set"] = self._sent_current
+            self.readings["current_mismatch"] = self.current_mismatch
+            if self.measured_current is None and self.readings.get("charge_current") is not None:
+                self.readings["charge_current"] = self._sent_current or self.readings["charge_current"]
+        if enable and self.current_mismatch:
+            msg += f" · ⚠️ a töltő {readback} A-t jelez"
         self.status = msg[:255]
         try:
             await self._maybe_refresh(now)
@@ -969,6 +1059,9 @@ class EVChargeController:
             auto = wh / 1000 / (csoc / 100)
             if 10 <= auto <= 120:
                 cap = auto
+        elif info.get("soh") and 50 <= info["soh"] <= 100:
+            # no energy-content sensor: scale the nominal capacity by the battery health
+            cap = cap * info["soh"] / 100
         self.capacity_used = round(cap, 1)
         eff = (P["charge_efficiency"] or 88.0) / 100
 
@@ -990,7 +1083,13 @@ class EVChargeController:
             km_per_pct = info["range_acoff"] / csoc
         else:
             km_per_pct = cap / (P["ev_consumption"] or 16.0)
-        self.ev_range = round(est * km_per_pct) if est is not None else None
+        if est is None:
+            self.ev_range = None
+        elif info.get("range_acoff") and csoc:
+            # anchor on the car's own range figure so the card and the car agree
+            self.ev_range = round(info["range_acoff"] + (est - csoc) * km_per_pct)
+        else:
+            self.ev_range = round(est * km_per_pct)
         self.range_at_target = round(target * km_per_pct)
         if est is not None:
             self.energy_to_target = round(max(0.0, (target - est) / 100 * cap / eff), 2)
